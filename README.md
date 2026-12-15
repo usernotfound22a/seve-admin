@@ -9,6 +9,8 @@ pnpm install
 pnpm dev
 ```
 
+The bookings dashboard uses the Seve API at `http://localhost:8080/v1` by default. To use another API, set `VITE_SEVE_API_URL` in `.env.local` (for example, `VITE_SEVE_API_URL=http://localhost:8081/v1`). Configure the backend's `SEVE_CORS_ORIGINS` to include the admin app origin, then sign in with a salon owner account.
+
 # Building For Production
 
 To build this application for production:
@@ -32,7 +34,6 @@ If you prefer not to use Tailwind CSS:
 
 ## Linting & Formatting
 
-
 This project uses [eslint](https://eslint.org/) and [prettier](https://prettier.io/) for linting and formatting. Eslint is configured using [tanstack/eslint-config](https://tanstack.com/config/latest/docs/eslint). The following scripts are available:
 
 ```bash
@@ -40,8 +41,6 @@ pnpm lint
 pnpm format
 pnpm check
 ```
-
-
 
 ## Routing
 
@@ -60,7 +59,7 @@ Now that you have two routes you can use a `Link` component to navigate between 
 To use SPA (Single Page Application) navigation you will need to import the `Link` component from `@tanstack/react-router`.
 
 ```tsx
-import { Link } from "@tanstack/react-router";
+import { Link } from '@tanstack/react-router'
 ```
 
 Then anywhere in your JSX you can use it like so:
@@ -128,11 +127,11 @@ const getServerTime = createServerFn({
 // Use in a component
 function MyComponent() {
   const [time, setTime] = useState('')
-  
+
   useEffect(() => {
     getServerTime().then(setTime)
   }, [])
-  
+
   return <div>Server time: {time}</div>
 }
 ```
@@ -184,8 +183,6 @@ function PeopleComponent() {
 ```
 
 Loaders simplify your data fetching logic dramatically. Check out more information in the [Loader documentation](https://tanstack.com/router/latest/docs/framework/react/guide/data-loading#loader-parameters).
-
-
 
 # Learn More
 
