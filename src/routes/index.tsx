@@ -1,125 +1,542 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 
-export const Route = createFileRoute('/')({ component: ServicesPage })
+export const Route = createFileRoute('/')({ component: BookingsPage })
 
-type Service = {
-  id: number
-  name: string
-  category: string
-  duration: number
-  price: number
-  team: number
-  status: 'Active' | 'Inactive'
+const apiBase = (
+  import.meta.env.VITE_SEVE_API_URL || 'http://localhost:8080/v1'
+).replace(/\/$/, '')
+
+type APIOptions = RequestInit & { token?: string }
+
+async function api<T>(path: string, options: APIOptions = {}): Promise<T> {
+  const { token, ...init } = options
+  const headers = new Headers(init.headers)
+  if (init.body) headers.set('Content-Type', 'application/json')
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+
+  const response = await fetch(`${apiBase}${path}`, { ...init, headers })
+  let body: unknown = {}
+  const text = await response.text()
+  if (text) {
+    try {
+      body = JSON.parse(text)
+    } catch {
+      if (response.ok)
+        throw new Error('The server returned an invalid response.')
+    }
+  }
+  if (!response.ok) {
+    const error = body as { message?: string }
+    throw new Error(error.message || `Request failed (${response.status}).`)
+  }
+  return body as T
 }
 
-const initialServices: Service[] = [
-  {
-    id: 1,
-    name: 'Haircut & finish',
-    category: 'Haircuts & styling',
-    duration: 60,
-    price: 45,
-    team: 3,
-    status: 'Active',
-  },
-  {
-    id: 2,
-    name: 'Colour & finish',
-    category: 'Colour',
-    duration: 120,
-    price: 95,
-    team: 2,
-    status: 'Active',
-  },
-  {
-    id: 3,
-    name: 'Blow-dry',
-    category: 'Haircuts & styling',
-    duration: 30,
-    price: 25,
-    team: 3,
-    status: 'Active',
-  },
-]
+type Appointment = {
+  id: string
+  client_id: string
+  client_name?: string
+  service_name: string
+  lines: { service_id: string; service_name: string }[]
+  location_id: string
+  location_name: string
+  professional_id: string
+  professional_name: string
+  start: string
+  end: string
+  time_zone: string
+  status: string
+}
 
-function ServicesPage() {
-  const [services, setServices] = useState(initialServices)
-  const [selectedId, setSelectedId] = useState(1)
-  const [category, setCategory] = useState<
-    'All services' | 'Haircuts & styling'
-  >('All services')
-  const [search, setSearch] = useState('')
-  const [saved, setSaved] = useState(false)
-  const selectedService =
-    services.find((service) => service.id === selectedId) ?? services[0]
+type Slot = {
+  start: string
+  end: string
+  professional_id: string
+  professional_name: string
+}
 
-  const visibleServices = useMemo(() => {
-    const query = search.trim().toLowerCase()
-    return services.filter((service) => {
-      const matchesCategory =
-        category === 'All services' || service.category === category
-      const matchesSearch =
-        !query ||
-        service.name.toLowerCase().includes(query) ||
-        service.category.toLowerCase().includes(query)
-      return matchesCategory && matchesSearch
+type Client = {
+  account_id: string
+  name?: string
+  email?: string
+  closed: boolean
+}
+
+type Location = { id: string; name: string; state: string }
+type Service = { id: string; name: string; state: string }
+type Professional = { id: string; name: string; state: string }
+type Account = { name: string; email: string }
+
+function formatBookingTime(value: string, timeZone: string) {
+  return new Intl.DateTimeFormat(undefined, {
+    timeZone,
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(value))
+}
+
+function formatSlotTime(value: string, timeZone: string) {
+  return new Intl.DateTimeFormat(undefined, {
+    timeZone,
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(value))
+}
+
+function today() {
+  const date = new Date()
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function BookingsPage() {
+  const [token, setToken] = useState(() =>
+    typeof window === 'undefined'
+      ? ''
+      : localStorage.getItem('seve-session-token') || '',
+  )
+  const [account, setAccount] = useState<Account | null>(null)
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [date, setDate] = useState(today)
+  const [staffFilter, setStaffFilter] = useState('')
+  const [visits, setVisits] = useState<Appointment[]>([])
+  const [clients, setClients] = useState<Client[]>([])
+  const [locations, setLocations] = useState<Location[]>([])
+  const [services, setServices] = useState<Service[]>([])
+  const [professionals, setProfessionals] = useState<Professional[]>([])
+  const [locationId, setLocationId] = useState('')
+  const [serviceId, setServiceId] = useState('')
+  const [professionalId, setProfessionalId] = useState('')
+  const [clientId, setClientId] = useState('')
+  const [bookingDate, setBookingDate] = useState(today)
+  const [slots, setSlots] = useState<Slot[]>([])
+  const [bookingTimeZone, setBookingTimeZone] = useState('')
+  const [slotStart, setSlotStart] = useState('')
+  const [movingId, setMovingId] = useState('')
+  const [moveDate, setMoveDate] = useState('')
+  const [moveSlots, setMoveSlots] = useState<Slot[]>([])
+  const [moveTimeZone, setMoveTimeZone] = useState('')
+  const [moveStart, setMoveStart] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0)
+
+  useEffect(() => {
+    if (!token) {
+      setAccount(null)
+      setVisits([])
+      return
+    }
+    let active = true
+    api<{ account: Account }>('/session', { token })
+      .then(({ account: current }) => {
+        if (active) setAccount(current)
+      })
+      .catch((cause: unknown) => {
+        if (!active) return
+        localStorage.removeItem('seve-session-token')
+        setToken('')
+        setError(
+          cause instanceof Error ? cause.message : 'Your session has expired.',
+        )
+      })
+    return () => {
+      active = false
+    }
+  }, [token])
+
+  useEffect(() => {
+    if (!token || !account) return
+    const controller = new AbortController()
+    setLoading(true)
+    setError('')
+    const query = new URLSearchParams({ date })
+    if (staffFilter) query.set('professional_id', staffFilter)
+    api<{ visits: Appointment[] }>(`/schedule?${query}`, {
+      token,
+      signal: controller.signal,
     })
-  }, [category, search, services])
+      .then(({ visits: rows }) => {
+        setVisits(rows)
+        setLoading(false)
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return
+        setError(
+          cause instanceof Error ? cause.message : 'Could not load bookings.',
+        )
+        setLoading(false)
+      })
+    return () => controller.abort()
+  }, [account, date, staffFilter, token, refreshKey])
 
-  function updateSelected(field: 'name' | 'duration' | 'price', value: string) {
-    setSaved(false)
-    setServices((current) =>
-      current.map((service) => {
-        if (service.id !== selectedService.id) return service
-        if (field === 'name') return { ...service, name: value }
-        const numericValue = Number(value)
-        return {
-          ...service,
-          [field]: Number.isFinite(numericValue) ? numericValue : 0,
-        }
+  useEffect(() => {
+    if (!token || !account) return
+    const controller = new AbortController()
+    Promise.all([
+      api<{ clients: Client[] }>('/clients', {
+        token,
+        signal: controller.signal,
       }),
+      api<{ locations: Location[] }>('/locations', {
+        token,
+        signal: controller.signal,
+      }),
+      api<{ services: Service[] }>('/services', {
+        token,
+        signal: controller.signal,
+      }),
+      api<{ professionals: Professional[] }>('/professionals', {
+        token,
+        signal: controller.signal,
+      }),
+    ])
+      .then(
+        ([clientResult, locationResult, serviceResult, professionalResult]) => {
+          setClients(clientResult.clients.filter((client) => !client.closed))
+          setLocations(
+            locationResult.locations.filter(
+              (location) => location.state === 'active',
+            ),
+          )
+          setServices(
+            serviceResult.services.filter(
+              (service) => service.state === 'active',
+            ),
+          )
+          setProfessionals(
+            professionalResult.professionals.filter(
+              (professional) => professional.state === 'active',
+            ),
+          )
+        },
+      )
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : 'Could not load salon details.',
+          )
+        }
+      })
+    return () => controller.abort()
+  }, [account, token])
+
+  useEffect(() => {
+    if (!locationId || !serviceId || !bookingDate) {
+      setSlots([])
+      setSlotStart('')
+      setBookingTimeZone('')
+      return
+    }
+    setSlots([])
+    setSlotStart('')
+    setBookingTimeZone('')
+    const controller = new AbortController()
+    const query = new URLSearchParams({
+      service_id: serviceId,
+      date: bookingDate,
+    })
+    if (professionalId) query.set('professional_id', professionalId)
+    api<{ slots: Slot[]; time_zone: string }>(
+      `/locations/${locationId}/availability?${query}`,
+      { signal: controller.signal },
+    )
+      .then(({ slots: available, time_zone: zone }) => {
+        setSlots(available)
+        setBookingTimeZone(zone)
+        setSlotStart((selected) =>
+          available.some((slot) => slot.start === selected)
+            ? selected
+            : available[0]?.start || '',
+        )
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) {
+          setSlots([])
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : 'Could not load availability.',
+          )
+        }
+      })
+    return () => controller.abort()
+  }, [bookingDate, locationId, professionalId, serviceId])
+
+  const movingVisit = visits.find((visit) => visit.id === movingId)
+  useEffect(() => {
+    if (!movingVisit || !moveDate) {
+      setMoveSlots([])
+      setMoveStart('')
+      setMoveTimeZone('')
+      return
+    }
+    setMoveSlots([])
+    setMoveStart('')
+    setMoveTimeZone('')
+    const query = new URLSearchParams({
+      date: moveDate,
+      professional_id: movingVisit.professional_id,
+    })
+    movingVisit.lines.forEach((line) =>
+      query.append('service_ids', line.service_id),
+    )
+    const controller = new AbortController()
+    api<{ slots: Slot[]; time_zone: string }>(
+      `/locations/${movingVisit.location_id}/availability?${query}`,
+      { signal: controller.signal },
+    )
+      .then(({ slots: available, time_zone: zone }) => {
+        setMoveSlots(available)
+        setMoveTimeZone(zone)
+        setMoveStart((selected) =>
+          available.some((slot) => slot.start === selected)
+            ? selected
+            : available[0]?.start || '',
+        )
+      })
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) {
+          setMoveSlots([])
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : 'Could not load availability.',
+          )
+        }
+      })
+    return () => controller.abort()
+  }, [movingVisit, moveDate])
+
+  async function authenticate(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    setLoading(true)
+    const registering = authMode === 'register'
+    try {
+      const result = await api<{ token: string; account: Account }>(
+        registering ? '/accounts' : '/sessions',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            ...(registering ? { name } : {}),
+            email,
+            password,
+          }),
+        },
+      )
+      localStorage.setItem('seve-session-token', result.token)
+      setAccount(result.account)
+      setToken(result.token)
+      setName('')
+      setPassword('')
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : registering
+            ? 'Could not create an account.'
+            : 'Could not sign in.',
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function signOut() {
+    try {
+      await api('/session', { method: 'DELETE', token })
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Could not end the session.',
+      )
+    } finally {
+      localStorage.removeItem('seve-session-token')
+      setToken('')
+      setAccount(null)
+    }
+  }
+
+  async function createBooking(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const slot = slots.find((candidate) => candidate.start === slotStart)
+    if (!slot) {
+      setError('Choose an available time before creating the booking.')
+      return
+    }
+    setError('')
+    setNotice('')
+    try {
+      await api('/appointments', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({
+          client_id: clientId,
+          location_id: locationId,
+          service_id: serviceId,
+          professional_id: slot.professional_id,
+          start: slot.start,
+        }),
+      })
+      setNotice('Booking created.')
+      setRefreshKey((current) => current + 1)
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Could not create booking.',
+      )
+    }
+  }
+
+  async function cancelBooking(visit: Appointment) {
+    setError('')
+    setNotice('')
+    try {
+      await api(`/appointments/${visit.id}/cancel`, { method: 'POST', token })
+      setNotice('Booking cancelled.')
+      setRefreshKey((current) => current + 1)
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : 'Could not cancel booking.',
+      )
+    }
+  }
+
+  async function rescheduleBooking(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!movingVisit || !moveStart) return
+    const slot = moveSlots.find((candidate) => candidate.start === moveStart)
+    if (!slot) {
+      setError('Choose an available time before rescheduling.')
+      return
+    }
+    setError('')
+    setNotice('')
+    try {
+      await api(`/appointments/${movingVisit.id}/reschedule`, {
+        method: 'POST',
+        token,
+        body: JSON.stringify({ start: slot.start }),
+      })
+      setNotice('Booking rescheduled.')
+      setMovingId('')
+      setRefreshKey((current) => current + 1)
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Could not reschedule booking.',
+      )
+    }
+  }
+
+  if (!token || !account) {
+    return (
+      <main className="auth-page">
+        <form className="auth-card" onSubmit={authenticate}>
+          <p className="eyebrow">Seve / Salon dashboard</p>
+          <h1>
+            {authMode === 'register'
+              ? 'Create your account'
+              : 'Sign in to manage bookings'}
+          </h1>
+          <p className="page-description">
+            {authMode === 'register'
+              ? `Create an account to get started. Salon owner access requires a business profile.`
+              : `Use your salon owner account. The dashboard connects to ${apiBase}.`}
+          </p>
+          {authMode === 'register' && (
+            <label className="booking-field">
+              <span>Name</span>
+              <input
+                autoComplete="name"
+                onChange={(event) => setName(event.target.value)}
+                required
+                value={name}
+              />
+            </label>
+          )}
+          <label className="booking-field">
+            <span>Email</span>
+            <input
+              autoComplete="username"
+              onChange={(event) => setEmail(event.target.value)}
+              required
+              type="email"
+              value={email}
+            />
+          </label>
+          <label className="booking-field">
+            <span>Password</span>
+            <input
+              autoComplete={
+                authMode === 'register' ? 'new-password' : 'current-password'
+              }
+              maxLength={72}
+              minLength={8}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+              type="password"
+              value={password}
+            />
+          </label>
+          {error && (
+            <p className="message message-error" role="alert">
+              {error}
+            </p>
+          )}
+          <button
+            className="button button-dark"
+            disabled={loading}
+            type="submit"
+          >
+            {loading
+              ? 'Please wait…'
+              : authMode === 'register'
+                ? 'Create account'
+                : 'Sign in'}
+          </button>
+          <button
+            className="auth-toggle"
+            onClick={() => {
+              setAuthMode((mode) => (mode === 'login' ? 'register' : 'login'))
+              setError('')
+            }}
+            type="button"
+          >
+            {authMode === 'login'
+              ? 'Create an account'
+              : 'Already have an account? Sign in'}
+          </button>
+        </form>
+      </main>
     )
   }
 
-  function addService() {
-    const id = Math.max(0, ...services.map((service) => service.id)) + 1
-    const newService: Service = {
-      id,
-      name: 'New service',
-      category: 'Haircuts & styling',
-      duration: 60,
-      price: 0,
-      team: 0,
-      status: 'Active',
-    }
-    setServices((current) => [...current, newService])
-    setSelectedId(id)
-    setCategory('All services')
-    setSearch('')
-    setSaved(false)
-  }
-
   return (
-    <div className="dashboard">
+    <div className="dashboard booking-dashboard">
       <header className="topbar">
-        <a className="brand" href="#" aria-label="Salon / Book home">
-          SALON / BOOK
+        <a className="brand" href="#" aria-label="Seve home">
+          SEVE / BOOK
         </a>
         <div className="breadcrumb">
-          <span>Studio &amp; Strand</span>
+          <span>Salon workspace</span>
           <span className="breadcrumb-divider">/</span>
-          <span>Business dashboard</span>
+          <span>Bookings</span>
         </div>
         <div className="topbar-actions">
+          <span className="profile-button">{account.name}</span>
           <button
-            className="button button-outline preview-button"
+            className="button button-outline"
+            onClick={signOut}
             type="button"
           >
-            Preview salon
-          </button>
-          <button className="profile-button" type="button">
-            Jamie Lee
+            Sign out
           </button>
         </div>
       </header>
@@ -128,127 +545,125 @@ function ServicesPage() {
         <aside className="sidebar">
           <div className="nav-group">
             <p className="nav-heading">Workspace</p>
-            <button type="button" className="nav-link">
-              Calendar
-            </button>
-            <button type="button" className="nav-link">
-              Salon profile
-            </button>
-            <button type="button" className="nav-link nav-link-active">
-              Services
-            </button>
-            <button type="button" className="nav-link">
-              Staff
-            </button>
-          </div>
-          <div className="nav-group settings-group">
-            <p className="nav-heading">Settings</p>
-            <button type="button" className="nav-link">
-              Booking settings
-            </button>
-            <button type="button" className="nav-link">
-              Account &amp; billing
-            </button>
-          </div>
-          <div className="sidebar-bottom">
-            <button type="button" className="nav-link">
-              Help &amp; support
-            </button>
-            <button type="button" className="nav-link">
-              Log out
-            </button>
+            <span className="nav-link nav-link-active">Bookings</span>
+            <span className="nav-link">Services</span>
+            <span className="nav-link">Staff</span>
           </div>
         </aside>
 
         <main className="main-content">
           <div className="page-heading-row">
             <div className="page-heading">
-              <p className="eyebrow">Workspace / Services</p>
-              <h1>Services</h1>
+              <p className="eyebrow">Workspace / Calendar</p>
+              <h1>Bookings</h1>
               <p className="page-description">
-                Manage what clients can book, how long it takes and what it
-                costs.
+                Create, reschedule and cancel client bookings.
               </p>
             </div>
             <button
-              className="button button-dark add-button"
-              onClick={addService}
+              className="button button-outline"
+              onClick={() => setRefreshKey((key) => key + 1)}
               type="button"
             >
-              + Add service
+              Refresh
             </button>
           </div>
 
-          <section className="service-controls" aria-label="Service filters">
-            <div className="filter-buttons">
-              <button
-                className={`button filter-button${category === 'All services' ? ' filter-active' : ''}`}
-                onClick={() => setCategory('All services')}
-                type="button"
-              >
-                All services ({services.length})
-              </button>
-              <button
-                className={`button filter-button${category === 'Haircuts & styling' ? ' filter-active' : ''}`}
-                onClick={() => setCategory('Haircuts & styling')}
-                type="button"
-              >
-                Haircuts &amp; styling
-              </button>
-            </div>
-            <label className="search-field">
-              <span className="sr-only">Search services</span>
+          {error && (
+            <p className="message message-error" role="alert">
+              {error}
+            </p>
+          )}
+          {notice && (
+            <p className="message message-success" role="status">
+              {notice}
+            </p>
+          )}
+
+          <section className="booking-filters" aria-label="Booking filters">
+            <label className="booking-field">
+              <span>Booking date</span>
               <input
-                aria-label="Search services"
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search services"
-                type="search"
-                value={search}
+                onChange={(event) => setDate(event.target.value)}
+                type="date"
+                value={date}
               />
             </label>
+            <label className="booking-field">
+              <span>Staff member</span>
+              <select
+                onChange={(event) => setStaffFilter(event.target.value)}
+                value={staffFilter}
+              >
+                <option value="">All staff</option>
+                {professionals.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="booking-count">
+              {loading ? 'Loading…' : `${visits.length} bookings`}
+            </p>
           </section>
 
           <div className="table-scroll">
-            <table className="services-table">
+            <table className="bookings-table">
               <thead>
                 <tr>
+                  <th scope="col">Date &amp; time</th>
+                  <th scope="col">Client</th>
                   <th scope="col">Service</th>
-                  <th scope="col">Duration</th>
-                  <th scope="col">Price</th>
-                  <th scope="col">Team</th>
+                  <th scope="col">Staff</th>
                   <th scope="col">Status</th>
-                  <th scope="col">Action</th>
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {visibleServices.map((service) => (
-                  <tr
-                    className={service.id === selectedId ? 'selected-row' : ''}
-                    key={service.id}
-                  >
-                    <td className="service-cell">
-                      <strong>{service.name}</strong>
-                      <span>{service.category}</span>
-                    </td>
-                    <td>{service.duration} min</td>
-                    <td>£{service.price}</td>
-                    <td>{service.team} staff</td>
-                    <td>{service.status}</td>
+                {visits.map((visit) => (
+                  <tr key={visit.id}>
+                    <td>{formatBookingTime(visit.start, visit.time_zone)}</td>
+                    <td>{visit.client_name || 'Client details unavailable'}</td>
+                    <td>{visit.service_name}</td>
+                    <td>{visit.professional_name}</td>
                     <td>
-                      <button
-                        className="edit-button"
-                        onClick={() => setSelectedId(service.id)}
-                        type="button"
-                      >
-                        Edit
-                      </button>
+                      <span className={`status-pill status-${visit.status}`}>
+                        {visit.status}
+                      </span>
+                    </td>
+                    <td>
+                      {visit.status === 'confirmed' ? (
+                        <div className="booking-actions">
+                          <button
+                            className="edit-button"
+                            onClick={() => {
+                              setMovingId(visit.id)
+                              setMoveDate(visit.start.slice(0, 10))
+                              setMoveStart('')
+                            }}
+                            type="button"
+                          >
+                            Reschedule
+                          </button>
+                          <button
+                            className="edit-button cancel-action"
+                            onClick={() => cancelBooking(visit)}
+                            type="button"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        '—'
+                      )}
                     </td>
                   </tr>
                 ))}
-                {visibleServices.length === 0 && (
+                {!loading && visits.length === 0 && (
                   <tr>
                     <td className="empty-state" colSpan={6}>
-                      No services found.
+                      No bookings for this date.
                     </td>
                   </tr>
                 )}
@@ -256,64 +671,181 @@ function ServicesPage() {
             </table>
           </div>
 
-          <section className="quick-edit" aria-labelledby="quick-edit-title">
-            <h2 id="quick-edit-title">Quick edit / {selectedService.name}</h2>
-            <div className="edit-fields">
-              <label className="edit-field edit-name">
-                <span>Service name</span>
+          {movingVisit && (
+            <form className="reschedule-panel" onSubmit={rescheduleBooking}>
+              <div>
+                <p className="eyebrow">Rescheduling</p>
+                <h2>
+                  {movingVisit.service_name} with{' '}
+                  {movingVisit.professional_name}
+                </h2>
+              </div>
+              <label className="booking-field">
+                <span>New date</span>
                 <input
-                  onChange={(event) =>
-                    updateSelected('name', event.target.value)
-                  }
-                  value={selectedService.name}
+                  min={today()}
+                  onChange={(event) => setMoveDate(event.target.value)}
+                  required
+                  type="date"
+                  value={moveDate}
                 />
               </label>
-              <label className="edit-field">
-                <span>Duration</span>
-                <div className="input-with-suffix">
-                  <input
-                    min="1"
-                    onChange={(event) =>
-                      updateSelected('duration', event.target.value)
-                    }
-                    type="number"
-                    value={selectedService.duration}
-                  />
-                  <span>minutes</span>
-                </div>
+              <label className="booking-field">
+                <span>Available time</span>
+                <select
+                  onChange={(event) => setMoveStart(event.target.value)}
+                  required
+                  value={moveStart}
+                >
+                  {moveSlots.length === 0 && (
+                    <option value="">No available times</option>
+                  )}
+                  {moveSlots.map((slot) => (
+                    <option key={slot.start} value={slot.start}>
+                      {formatSlotTime(slot.start, moveTimeZone)}
+                    </option>
+                  ))}
+                </select>
               </label>
-              <label className="edit-field">
-                <span>Price</span>
-                <div className="input-with-prefix">
-                  <span>£</span>
-                  <input
-                    min="0"
-                    onChange={(event) =>
-                      updateSelected('price', event.target.value)
-                    }
-                    type="number"
-                    value={selectedService.price}
-                  />
-                </div>
-              </label>
+              <div className="panel-actions">
+                <button
+                  className="button button-dark"
+                  disabled={!moveStart}
+                  type="submit"
+                >
+                  Save new time
+                </button>
+                <button
+                  className="button button-outline"
+                  onClick={() => setMovingId('')}
+                  type="button"
+                >
+                  Keep current time
+                </button>
+              </div>
+            </form>
+          )}
+
+          <section
+            className="create-panel"
+            aria-labelledby="create-booking-title"
+          >
+            <div className="panel-heading">
+              <div>
+                <p className="eyebrow">Owner tools</p>
+                <h2 id="create-booking-title">Create a booking</h2>
+              </div>
+              <p>Choose an existing client and an available time.</p>
             </div>
+            <form className="create-booking-form" onSubmit={createBooking}>
+              <label className="booking-field">
+                <span>Client</span>
+                <select
+                  onChange={(event) => setClientId(event.target.value)}
+                  required
+                  value={clientId}
+                >
+                  <option value="">Select a client</option>
+                  {clients.map((client) => (
+                    <option key={client.account_id} value={client.account_id}>
+                      {client.name || client.email || client.account_id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="booking-field">
+                <span>Location</span>
+                <select
+                  onChange={(event) => setLocationId(event.target.value)}
+                  required
+                  value={locationId}
+                >
+                  <option value="">Select location</option>
+                  {locations.map((location) => (
+                    <option key={location.id} value={location.id}>
+                      {location.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="booking-field">
+                <span>Service</span>
+                <select
+                  onChange={(event) => setServiceId(event.target.value)}
+                  required
+                  value={serviceId}
+                >
+                  <option value="">Select service</option>
+                  {services.map((service) => (
+                    <option key={service.id} value={service.id}>
+                      {service.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="booking-field">
+                <span>Preferred staff</span>
+                <select
+                  onChange={(event) => setProfessionalId(event.target.value)}
+                  value={professionalId}
+                >
+                  <option value="">Any available staff</option>
+                  {professionals.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="booking-field">
+                <span>Date</span>
+                <input
+                  min={today()}
+                  onChange={(event) => setBookingDate(event.target.value)}
+                  required
+                  type="date"
+                  value={bookingDate}
+                />
+              </label>
+              <label className="booking-field">
+                <span>Available time</span>
+                <select
+                  onChange={(event) => setSlotStart(event.target.value)}
+                  required
+                  value={slotStart}
+                >
+                  {slots.length === 0 && (
+                    <option value="">No available times</option>
+                  )}
+                  {slots.map((slot) => (
+                    <option
+                      key={`${slot.start}-${slot.professional_id}`}
+                      value={slot.start}
+                    >
+                      {formatSlotTime(slot.start, bookingTimeZone)} ·{' '}
+                      {slot.professional_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="panel-actions">
+                <button
+                  className="button button-dark"
+                  disabled={!clientId || !slotStart}
+                  type="submit"
+                >
+                  Create booking
+                </button>
+              </div>
+              {clients.length === 0 && (
+                <p className="form-hint">
+                  Clients appear here after their first booking.
+                </p>
+              )}
+            </form>
           </section>
         </main>
       </div>
-
-      <footer className="savebar">
-        <p>
-          {services.filter((service) => service.status === 'Active').length}{' '}
-          active services · Prices shown in GBP
-        </p>
-        <button
-          className="button button-dark save-button"
-          onClick={() => setSaved(true)}
-          type="button"
-        >
-          {saved ? 'Changes saved' : 'Save changes'}
-        </button>
-      </footer>
     </div>
   )
 }
