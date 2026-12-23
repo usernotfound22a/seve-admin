@@ -9,6 +9,16 @@ pnpm install
 pnpm dev
 ```
 
+## Backend Integration
+
+Sign-up, sign-in, salon setup, and services are backed by the Seve API (`/v1/accounts`, `/v1/sessions`, `/v1/session`, `/v1/business`, `/v1/services`). The Vite dev server proxies `/api` to the API with the path prefix stripped, so requests from the browser go to `/api/v1/...`.
+
+Start the backend (default `http://localhost:8080`), then run the admin app. If your backend listens on a different port, set `VITE_SEVE_API_TARGET` in `.env.local` (see `.env.example`).
+
+```bash
+cp .env.example .env.local
+```
+
 # Building For Production
 
 To build this application for production:

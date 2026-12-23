@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
+import {
+  createFileRoute,
+  Link,
+  redirect,
+  useNavigate,
+} from '@tanstack/react-router'
 import {
   getSession,
   logout,
@@ -56,22 +61,28 @@ function validate(f: Profile): Errors {
 function NavItem({
   children,
   active,
+  to,
   onClick,
 }: {
   children: React.ReactNode
   active?: boolean
+  to?: string
   onClick?: () => void
 }) {
+  const className = `w-full text-left rounded-lg px-3 py-2 text-sm transition-colors border-l-4 ${
+    active
+      ? 'bg-secondary text-primary font-semibold border-gold'
+      : 'text-white/85 hover:bg-white/10 border-transparent'
+  }`
+  if (to) {
+    return (
+      <Link to={to} className={className}>
+        {children}
+      </Link>
+    )
+  }
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`w-full text-left rounded-lg px-3 py-2 text-sm transition-colors border-l-4 ${
-        active
-          ? 'bg-secondary text-primary font-semibold border-gold'
-          : 'text-white/85 hover:bg-white/10 border-transparent'
-      }`}
-    >
+    <button type="button" onClick={onClick} className={className}>
       {children}
     </button>
   )
@@ -531,7 +542,11 @@ function SalonProfile() {
           </p>
           <div className="space-y-1">
             {nav.map((n) => (
-              <NavItem key={n} active={n === 'Salon profile'}>
+              <NavItem
+                key={n}
+                active={n === 'Salon profile'}
+                to={n === 'Services' ? '/services' : undefined}
+              >
                 {n}
               </NavItem>
             ))}
@@ -547,9 +562,7 @@ function SalonProfile() {
           </div>
 
           <div className="mt-auto space-y-1 pb-4 border-t border-gold/50 pt-4">
-            <NavItem onClick={() => navigate({ to: '/help' })}>
-              Help &amp; support
-            </NavItem>
+            <NavItem to="/help">Help &amp; support</NavItem>
             <NavItem onClick={handleLogout}>Log out</NavItem>
           </div>
         </aside>
