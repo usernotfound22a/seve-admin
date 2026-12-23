@@ -1,3 +1,5 @@
+import { api } from '@/lib/api'
+
 export type Session = {
   token: string
   name: string
@@ -5,14 +7,6 @@ export type Session = {
   salonName: string
 }
 
-type StoredAccount = {
-  name: string
-  salonName: string
-  email: string
-  passwordHash: string
-}
-
-const ACCOUNTS_KEY = 'seve-accounts'
 const SESSION_KEY = 'seve_session'
 const WELCOME_KEY = 'seve_welcome'
 
@@ -20,41 +14,8 @@ function storageAvailable() {
   return typeof window !== 'undefined'
 }
 
-function readAccounts(): StoredAccount[] {
-  if (!storageAvailable()) return []
-  try {
-    const raw = localStorage.getItem(ACCOUNTS_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as unknown
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(
-      (account): account is StoredAccount =>
-        !!account &&
-        typeof account === 'object' &&
-        typeof account.name === 'string' &&
-        typeof account.salonName === 'string' &&
-        typeof account.email === 'string' &&
-        typeof account.passwordHash === 'string',
-    )
-  } catch {
-    return []
-  }
-}
-
-function writeAccounts(accounts: StoredAccount[]) {
-  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts))
-}
-
 export function normalizeEmail(email: string) {
   return email.trim().toLowerCase()
-}
-
-async function hashPassword(password: string) {
-  const data = new TextEncoder().encode(password)
-  const digest = await crypto.subtle.digest('SHA-256', data)
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('')
 }
 
 function readSessionStore(store: Storage): Session | null {
@@ -95,6 +56,17 @@ function persistSession(session: Session, remember: boolean) {
   store.setItem(SESSION_KEY, raw)
 }
 
+function savedSalonName(email: string): string {
+  try {
+    const raw = localStorage.getItem(`salon-profile-mock:${email}`)
+    if (!raw) return ''
+    const parsed = JSON.parse(raw) as { name?: unknown }
+    return typeof parsed.name === 'string' ? parsed.name : ''
+  } catch {
+    return ''
+  }
+}
+
 export function rememberSalonName(salonName: string) {
   const session = getSession()
   const nextName = salonName.trim()
@@ -128,6 +100,11 @@ export function takeWelcome() {
   }
 }
 
+type AuthResponse = {
+  token: string
+  account: { id: string; name: string; email: string }
+}
+
 export async function register(input: {
   name: string
   salonName: string
@@ -147,25 +124,15 @@ export async function register(input: {
     throw new Error('Password must be at least 8 characters.')
   }
 
-  const accounts = readAccounts()
-  if (accounts.some((account) => account.email === email)) {
-    throw new Error(
-      'An account with this email already exists. Log in instead.',
-    )
-  }
-
-  accounts.push({
-    name,
-    salonName,
-    email,
-    passwordHash: await hashPassword(input.password),
+  const data = await api<AuthResponse>('/accounts', {
+    method: 'POST',
+    body: JSON.stringify({ name, email, password: input.password }),
   })
-  writeAccounts(accounts)
 
   const session: Session = {
-    token: crypto.randomUUID(),
-    name,
-    email,
+    token: data.token,
+    name: data.account.name || name,
+    email: data.account.email || email,
     salonName,
   }
   persistSession(session, true)
@@ -183,17 +150,16 @@ export async function login(input: {
     throw new Error('Enter your work email and password.')
   }
 
-  const account = readAccounts().find((item) => item.email === email)
-  const passwordHash = await hashPassword(input.password)
-  if (!account || account.passwordHash !== passwordHash) {
-    throw new Error('Email or password is incorrect.')
-  }
+  const data = await api<AuthResponse>('/sessions', {
+    method: 'POST',
+    body: JSON.stringify({ email, password: input.password }),
+  })
 
   const session: Session = {
-    token: crypto.randomUUID(),
-    name: account.name,
-    email: account.email,
-    salonName: account.salonName,
+    token: data.token,
+    name: data.account.name || email,
+    email: data.account.email || email,
+    salonName: savedSalonName(data.account.email || email),
   }
   persistSession(session, input.remember)
   return session
