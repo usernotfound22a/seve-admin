@@ -1,10 +1,18 @@
-import { createFileRoute } from "@tanstack/react-router"
+import { useState } from "react"
+import type { FormEvent } from "react"
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
+import { getSession, login } from "@/lib/account-api"
 
-export const Route = createFileRoute("/login")({ component: LoginPage })
+export const Route = createFileRoute("/login")({
+  beforeLoad: () => {
+    if (getSession()) throw redirect({ to: "/services" })
+  },
+  component: LoginPage,
+})
 
 const steps = [
   "Build your salon profile",
@@ -13,6 +21,26 @@ const steps = [
 ]
 
 function LoginPage() {
+  const navigate = useNavigate()
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
+  const [remember, setRemember] = useState(false)
+  const [error, setError] = useState("")
+  const [submitting, setSubmitting] = useState(false)
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError("")
+    setSubmitting(true)
+    try {
+      await login({ email, password, remember })
+      navigate({ to: "/services", replace: true })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "We could not log you in.")
+      setSubmitting(false)
+    }
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-background">
       {/* Header */}
@@ -26,7 +54,7 @@ function LoginPage() {
         <span className="flex items-center gap-3 text-sm text-white/90">
           New to Salon / Book?
           <a
-            href="#"
+            href="/"
             className="rounded-lg border border-white px-4 py-1.5 font-medium text-white hover:bg-white/10"
           >
             Create an account
@@ -67,7 +95,7 @@ function LoginPage() {
         <section className="flex items-center justify-center bg-background p-8">
           <form
             className="w-full max-w-md space-y-5 rounded-xl border-t-4 border-gold bg-card p-8 shadow-sm"
-            onSubmit={(e) => e.preventDefault()}
+            onSubmit={handleSubmit}
           >
             <div>
               <h2 className="text-[30px] text-primary">
@@ -86,8 +114,11 @@ function LoginPage() {
               <Input
                 id="email"
                 type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
                 placeholder="you@salon.co.uk"
                 className="h-11 bg-white border-gold/70"
+                required
               />
             </div>
 
@@ -98,21 +129,30 @@ function LoginPage() {
               <Input
                 id="password"
                 type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
                 className="h-11 bg-white border-gold/70"
+                required
               />
             </div>
 
             <div className="flex items-center justify-between text-[13px]">
               <label className="flex items-center gap-2">
-                <Checkbox /> Keep me logged in
+                <Checkbox checked={remember} onChange={(event) => setRemember(event.target.checked)} /> Keep me logged in
               </label>
               <a href="#" className="font-medium text-primary">
                 Forgot password?
               </a>
             </div>
 
-            <Button type="submit" className="w-full h-11">
-              Log in
+            {error && (
+              <p className="text-xs text-destructive" role="alert">
+                {error}
+              </p>
+            )}
+
+            <Button type="submit" disabled={submitting} className="w-full h-11">
+              {submitting ? "Logging in…" : "Log in"}
             </Button>
             <div className="text-center text-xs text-muted-foreground">or</div>
             <Button type="button" variant="outline" className="w-full h-11">

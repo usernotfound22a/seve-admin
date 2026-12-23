@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, Link } from "@tanstack/react-router"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -8,9 +8,10 @@ import { Card, CardContent } from "@/components/ui/card"
 import {
   getProfile,
   saveProfile,
-  publishProfile,
-  type SalonProfile as Profile,
+  publishProfile
+  
 } from "@/lib/profile-api"
+import type {SalonProfile as Profile} from "@/lib/profile-api";
 import { HoursDialog } from "@/components/hours-dialog"
 import { SalonPreviewDialog } from "@/components/salon-preview-dialog"
 
@@ -47,21 +48,27 @@ function validate(f: Profile): Errors {
 function NavItem({
   children,
   active,
+  to,
+  onClick,
 }: {
   children: React.ReactNode
   active?: boolean
+  to?: string
+  onClick?: () => void
 }) {
-  return (
-    <button
-      className={`w-full text-left rounded-lg px-3 py-2 text-sm transition-colors border-l-4 ${
-        active
-          ? "bg-secondary text-primary font-semibold border-gold"
-          : "text-white/85 hover:bg-white/10 border-transparent"
-      }`}
-    >
-      {children}
-    </button>
-  )
+  const className = `w-full text-left rounded-lg px-3 py-2 text-sm transition-colors border-l-4 ${
+    active
+      ? "bg-secondary text-primary font-semibold border-gold"
+      : "text-white/85 hover:bg-white/10 border-transparent"
+  }`
+  if (to) {
+    return (
+      <Link to={to} className={className}>
+        {children}
+      </Link>
+    )
+  }
+  return <button type="button" onClick={onClick} className={className}>{children}</button>
 }
 
 function FieldError({ text }: { text?: string }) {
@@ -457,7 +464,11 @@ function SalonProfile() {
           </p>
           <div className="space-y-1">
             {nav.map((n) => (
-              <NavItem key={n} active={n === "Salon profile"}>
+              <NavItem
+                key={n}
+                active={n === "Salon profile"}
+                to={n === "Services" ? "/services" : undefined}
+              >
                 {n}
               </NavItem>
             ))}
@@ -474,7 +485,14 @@ function SalonProfile() {
 
           <div className="mt-auto space-y-1 pb-4 border-t border-gold/50 pt-4">
             <NavItem>Help &amp; support</NavItem>
-            <NavItem>Log out</NavItem>
+            <NavItem
+              onClick={() => {
+                localStorage.removeItem("seve_token")
+                window.location.assign("/login")
+              }}
+            >
+              Log out
+            </NavItem>
           </div>
         </aside>
 

@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SalonRouteImport } from './routes/salon'
 import { Route as SalonProfileRouteImport } from './routes/salon-profile'
+import { Route as ServicesRouteImport } from './routes/services'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -34,18 +35,25 @@ const SalonProfileRoute = SalonProfileRouteImport.update({
   path: '/salon-profile',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ServicesRoute = ServicesRouteImport.update({
+  id: '/services',
+  path: '/services',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/salon': typeof SalonRoute
   '/salon-profile': typeof SalonProfileRoute
+  '/services': typeof ServicesRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/salon': typeof SalonRoute
   '/salon-profile': typeof SalonProfileRoute
+  '/services': typeof ServicesRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -53,13 +61,14 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/salon': typeof SalonRoute
   '/salon-profile': typeof SalonProfileRoute
+  '/services': typeof ServicesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login' | '/salon' | '/salon-profile'
+  fullPaths: '/' | '/login' | '/salon' | '/salon-profile' | '/services'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/login' | '/salon' | '/salon-profile'
-  id: '__root__' | '/' | '/login' | '/salon' | '/salon-profile'
+  to: '/' | '/login' | '/salon' | '/salon-profile' | '/services'
+  id: '__root__' | '/' | '/login' | '/salon' | '/salon-profile' | '/services'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -67,6 +76,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   SalonRoute: typeof SalonRoute
   SalonProfileRoute: typeof SalonProfileRoute
+  ServicesRoute: typeof ServicesRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -99,6 +109,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SalonProfileRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/services': {
+      id: '/services'
+      path: '/services'
+      fullPath: '/services'
+      preLoaderRoute: typeof ServicesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -107,6 +124,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   SalonRoute: SalonRoute,
   SalonProfileRoute: SalonProfileRoute,
+  ServicesRoute: ServicesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

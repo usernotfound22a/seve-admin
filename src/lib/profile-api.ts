@@ -1,5 +1,14 @@
 export type DayHours = { open: string; close: string; closed: boolean }
 
+export type Service = {
+  id: string
+  name: string
+  description: string
+  durationMinutes: number
+  priceMinor: number
+  currency: string
+}
+
 export type SalonProfile = {
   name: string
   address: string
@@ -8,6 +17,7 @@ export type SalonProfile = {
   about: string
   coverPhoto: string | null
   hours: Record<"weekdays" | "saturday" | "sunday", DayHours>
+  services: Service[]
   status: "draft" | "published"
 }
 
@@ -27,6 +37,32 @@ const defaultProfile: SalonProfile = {
     saturday: { open: "09:00", close: "18:00", closed: false },
     sunday: { open: "09:00", close: "18:00", closed: true },
   },
+  services: [
+    {
+      id: "svc-1",
+      name: "Women's cut & finish",
+      description: "Consultation, wash, cut and style.",
+      durationMinutes: 60,
+      priceMinor: 5500,
+      currency: "GBP",
+    },
+    {
+      id: "svc-2",
+      name: "Men's cut",
+      description: "Precision cut and finish.",
+      durationMinutes: 30,
+      priceMinor: 3500,
+      currency: "GBP",
+    },
+    {
+      id: "svc-3",
+      name: "Colour & gloss",
+      description: "Personalised colour with a glossing finish.",
+      durationMinutes: 90,
+      priceMinor: 9500,
+      currency: "GBP",
+    },
+  ],
   status: "published",
 }
 
@@ -51,7 +87,13 @@ function writeKey(key: string, data: SalonProfile) {
 }
 
 function readDb(): SalonProfile {
-  return readKey(STORAGE_KEY) ?? structuredClone(defaultProfile)
+  const stored = readKey(STORAGE_KEY)
+  if (!stored) return structuredClone(defaultProfile)
+  return {
+    ...structuredClone(defaultProfile),
+    ...stored,
+    services: stored.services.length > 0 ? stored.services : structuredClone(defaultProfile.services),
+  }
 }
 
 // Admin: the working copy (draft or published)

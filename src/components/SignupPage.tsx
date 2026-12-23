@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 
 import { Button, Checkbox, Field, Input, Label } from './signup-ui'
 import '../signup.css'
 
 export function SignupPage() {
+  const navigate = useNavigate()
   const [name, setName] = useState('')
   const [salonName, setSalonName] = useState('')
   const [email, setEmail] = useState('')
@@ -38,13 +40,20 @@ export function SignupPage() {
         }),
       })
 
-      const data = await response.json()
+      const raw = await response.text()
+      let data: any = null
+      try {
+        data = raw ? JSON.parse(raw) : null
+      } catch {
+        data = null
+      }
       if (!response.ok) {
-        throw new Error(data.error?.message || 'We could not create your account.')
+        throw new Error(data?.error?.message || 'We could not create your account.')
       }
 
-      if (data.token) localStorage.setItem('seve_token', data.token)
+      if (data?.token) localStorage.setItem('seve_token', data.token)
       setStatus('Your salon account has been created.')
+      navigate({ to: '/services' })
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'We could not create your account.')
     } finally {
